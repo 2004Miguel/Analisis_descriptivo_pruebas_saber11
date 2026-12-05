@@ -1,0 +1,25 @@
+---
+title: "Informe"
+format: html
+---
+
+
+```{r}
+#| label: instalación-paquetes
+install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "renv", "ggplot2"))
+```
+
+```{r}
+#| label: carga-paquetes
+library(tidyverse)
+library(here)
+library(readxl)
+library(scales)
+```
+
+
+```{r}
+#| label: carga-datos
+
+load("icfes_2016.rdata")
+```

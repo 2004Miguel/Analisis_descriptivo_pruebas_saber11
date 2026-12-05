@@ -45,5 +45,5 @@ icfes_2016 <- icfes %>%
 
 ```{r}
 #| label: guardar-datos2016
-save(icfes_2016, file = "icfes_2016.rdata")
+save(icfes_2016, datos_por_hoja, file = "icfes_2016.rdata")
 ```
