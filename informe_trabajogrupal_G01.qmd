@@ -10,7 +10,7 @@ install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "renv", "
 ```
 
 ```{r}
-#| label: carga-librerias
+#| label: carga-paquetes
 library(tidyverse)
 library(here)
 library(readxl)
@@ -21,6 +21,18 @@ library(scales)
 ```{r}
 #| label: carga-datos
 # load("icfes.rdata")
+ruta <- here("datos", "desempenio_fiscal_2016.xlsx")
+hojas <- excel_sheets(ruta)
+datos_por_hoja <- setNames(
+    lapply(seq_along(hojas), function(i) {
+        if(i==1){
+            read_excel(ruta, sheet = hojas[i], skip = 7, n_max = 32)
+        } else {
+            read_excel(ruta, sheet = hojas[i], skip=7, n_max=1101)
+        }
+}), 
+hojas
+)
 ```
 
 
@@ -32,5 +44,6 @@ icfes_2016 <- icfes %>%
 ```
 
 ```{r}
+#| label: guardar-datos2016
 save(icfes_2016, file = "icfes_2016.rdata")
 ```
