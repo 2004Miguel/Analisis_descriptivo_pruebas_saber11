@@ -23,7 +23,7 @@ library(scales)
 # load("icfes.rdata")
 ruta <- here("datos", "desempenio_fiscal_2016.xlsx")
 hojas <- excel_sheets(ruta)
-datos_por_hoja <- setNames(
+idf <- setNames(
     lapply(seq_along(hojas), function(i) {
         if(i==1){
             read_excel(ruta, sheet = hojas[i], skip = 7, n_max = 32)
@@ -34,11 +34,11 @@ datos_por_hoja <- setNames(
 hojas
 )
 
-datos_por_hoja[[1]] <- datos_por_hoja[[1]] %>%
+idf[[1]] <- idf[[1]] %>%
   filter(Departamento == "ANTIOQUIA") %>%
   select(everything())
 
-datos_por_hoja[[2]] <- datos_por_hoja[[2]] %>%
+idf[[2]] <- idf[[2]] %>%
   filter(Dpto == "Antioquia") %>%
   select(everything())
 ```
@@ -47,12 +47,12 @@ datos_por_hoja[[2]] <- datos_por_hoja[[2]] %>%
 
 ```{r}
 #| label: filtrar-2016
-icfes_2016 <- icfes %>%
-  filter(str_starts(PERIODO, "2016")) %>%
+icfes_2016 <- icfes_2016 %>%
+  filter(str_starts(PERIODO, "2016") & COLE_DEPTO_UBICACION == "ANTIOQUIA") %>%
   select(everything())
 ```
 
 ```{r}
 #| label: guardar-datos2016
-save(icfes_2016, datos_por_hoja, file = "icfes_2016.rdata")
+save(icfes_2016, idf, file = "icfes_2016.rdata")
 ```
