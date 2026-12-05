@@ -25,5 +25,52 @@ load("icfes_2016.rdata")
 ```
 
 ```{r}
-glimpse(icfes_2016)
+
+# se crean 2 datasets para comparar los códigos de municipio y los nombres de municipio en los dos datasets.
+codigo_icfes_mncpio <- icfes_2016 |>
+  distinct(
+    cod_mpio = as.character(COLE_COD_MCPIO_UBICACION),
+    mpio_1 = str_to_upper(str_trim(COLE_MCPIO_UBICACION))
+  )
+
+codigo_idf_mncpio <- idf[[2]] |>
+  distinct(
+    cod_mpio = as.character(Código),
+    mpio_2 = str_to_upper(str_trim(Municipio))
+  )
+```
+
+
+```{r}
+# si esto devuelve filas, significa que hay un código de municipio que está asociado a dos variantes del nombre del municipio en los dos datasets.
+codigo_icfes_mncpio |>
+  inner_join(codigo_idf_mncpio, by = "cod_mpio") |>
+  filter(mpio_1 != mpio_2)
+```
+
+
+```{r}
+# Códigos en el df del icfes que no existen en dataframe del idf
+anti_join(codigo_icfes_mncpio, codigo_idf_mncpio, by = "cod_mpio")
+
+# Códigos en df2 que no existen en df1
+anti_join(codigo_idf_mncpio, codigo_icfes_mncpio, by = "cod_mpio")
+```
+
+
+```{r}
+
+# Si esto devuelve filas, significa que dentro del mismo dataset un código está asociado a dos variantes del nombre del municipio.
+codigo_icfes_mncpio |>
+  count(cod_mpio) |>
+  filter(n > 1)
+
+codigo_idf_mncpio |>
+  count(cod_mpio) |>
+  filter(n > 1)
+```
+
+
+```{r}
+distinct(icfes_2016, COLE_MCPIO_UBICACION)
 ```
