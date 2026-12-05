@@ -33,7 +33,16 @@ datos_por_hoja <- setNames(
 }), 
 hojas
 )
+
+datos_por_hoja[[1]] <- datos_por_hoja[[1]] %>%
+  filter(Departamento == "ANTIOQUIA") %>%
+  select(everything())
+
+datos_por_hoja[[2]] <- datos_por_hoja[[2]] %>%
+  filter(Dpto == "Antioquia") %>%
+  select(everything())
 ```
+
 
 
 ```{r}
