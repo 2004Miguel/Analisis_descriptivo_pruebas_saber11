@@ -4,4 +4,33 @@ format: html
 ---
 
 
-hehco  por miguel y otros
+```{r}
+#| label: instalación-paquetes
+install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "renv", "ggplot2"))
+```
+
+```{r}
+#| label: carga-librerias
+library(tidyverse)
+library(here)
+library(readxl)
+library(scales)
+```
+
+
+```{r}
+#| label: carga-datos
+# load("icfes.rdata")
+```
+
+
+```{r}
+#| label: filtrar-2016
+icfes_2016 <- icfes %>%
+  filter(str_starts(PERIODO, "2016")) %>%
+  select(everything())
+```
+
+```{r}
+save(icfes_2016, file = "icfes_2016.rdata")
+```
