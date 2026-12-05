@@ -6,15 +6,18 @@ format: html
 
 ```{r}
 #| label: instalación-paquetes
-install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "renv", "ggplot2"))
+#| eval: false
+install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "writexl", "renv", "ggplot2"))
 ```
 
 ```{r}
 #| label: carga-paquetes
+#| 
 library(tidyverse)
 library(here)
 library(readxl)
 library(scales)
+library(writexl)
 ```
 
 
@@ -72,5 +75,34 @@ codigo_idf_mncpio |>
 
 
 ```{r}
-distinct(icfes_2016, COLE_MCPIO_UBICACION)
+idf[[2]] <- idf[[2]] |>
+  mutate(
+    Municipio = if_else(
+      Código == "05042",
+      "SANTAFÉ DE ANTIOQUIA",
+      Municipio
+    ), 
+    Municipio = if_else(
+      Código == "05893",
+      "YONDO (CASABE)",
+      Municipio
+    ), 
+    Municipio = if_else(
+      Código == "05585",
+      "PUERTO NARE (LA MAGDALENA)",
+      Municipio
+    )
+    
+  )
+```
+
+
+```{r}
+datos_unidos <- icfes_2016 |>
+  mutate(COLE_COD_MCPIO_UBICACION = as.character(COLE_COD_MCPIO_UBICACION)) |>
+  inner_join(
+    idf[[2]] |>
+      mutate(Código = as.character(Código)),
+    by = join_by(COLE_COD_MCPIO_UBICACION == Código)
+  )
 ```
