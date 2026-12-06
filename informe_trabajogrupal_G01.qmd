@@ -85,6 +85,16 @@ est <- read_excel(here("datos", "datos_unidos.xlsx")) |>
     es_capital  = factor(capital == "si", labels = c("No capital", "Capital")),
     ley617      = factor(ley617, levels = c("E", "1", "2", "3", "4", "5", "6"))
   )
+
+table(est$PERIODO)                       # ¿uno o dos periodos?
+table(est$naturaleza, useNA = "ifany")
+table(est$area, useNA = "ifany")
+sum(is.na(est$punt_global))              # puntajes faltantes
+sum(is.na(est$idf))                      # estudiantes sin IDF (unión fallida)
+est |> filter(is.na(idf)) |> count(municipio)   # qué municipios no se unieron
+
+# ¿el IDF es único dentro de cada municipio?
+est |> group_by(cod_mun) |> summarise(k = n_distinct(idf)) |> count(k)
 ```
 
 <!-- SECCIÓN: Relación bivariada IDF – Saber 11 -->
