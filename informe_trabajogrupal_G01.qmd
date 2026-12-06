@@ -2,7 +2,7 @@
 title: "Informe"
 format: html
 ---
-
+<!-- SECCIÓN: Calidad de los datos -->
 
 ```{r}
 #| label: instalación-paquetes
@@ -56,3 +56,35 @@ icfes_2016 <- icfes_2016 %>%
 #| label: guardar-datos2016
 save(icfes_2016, idf, file = "icfes_2016.rdata")
 ```
+
+<!-- SECCIÓN: Descriptivos univariados -->
+
+
+
+<!-- SECCIÓN: Comparación por grupos -->
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(here)
+library(knitr)
+
+est <- read_excel(here("datos", "datos_unidos.xlsx")) |>
+  rename(
+    cod_mun     = COLE_COD_MCPIO_UBICACION,
+    municipio   = COLE_MCPIO_UBICACION,
+    naturaleza  = COLE_NATURALEZA,
+    area        = COLE_AREA_UBICACION,
+    idf         = `Indicador de desempeño Fiscal 7/`,
+    ley617      = `Categoría Ley 617 de 2000`,
+    capital     = `Ciudades Capitales`
+  ) |>
+  mutate(
+    across(starts_with("PUNT_"), as.numeric),
+    punt_global = PUNT_GLOBAL,
+    es_capital  = factor(capital == "si", labels = c("No capital", "Capital")),
+    ley617      = factor(ley617, levels = c("E", "1", "2", "3", "4", "5", "6"))
+  )
+```
+
+<!-- SECCIÓN: Relación bivariada IDF – Saber 11 -->
