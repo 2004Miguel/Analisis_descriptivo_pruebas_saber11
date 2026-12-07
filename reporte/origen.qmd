@@ -12,13 +12,54 @@ install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "writexl"
 
 ```{r}
 #| label: carga-paquetes
-#| 
 library(tidyverse)
 library(here)
 library(readxl)
 library(scales)
 library(writexl)
 ```
+
+
+```{r}
+#| label: carga-datos
+# load("icfes.rdata")
+ruta <- here("datos", "desempenio_fiscal_2016.xlsx")
+hojas <- excel_sheets(ruta)
+idf <- setNames(
+    lapply(seq_along(hojas), function(i) {
+        if(i==1){
+            read_excel(ruta, sheet = hojas[i], skip = 7, n_max = 32)
+        } else {
+            read_excel(ruta, sheet = hojas[i], skip=7, n_max=1101)
+        }
+}), 
+hojas
+)
+
+idf[[1]] <- idf[[1]] %>%
+  filter(Departamento == "ANTIOQUIA") %>%
+  select(everything())
+
+idf[[2]] <- idf[[2]] %>%
+  filter(Dpto == "Antioquia") %>%
+  select(everything())
+```
+
+
+
+```{r}
+#| label: filtrar-2016
+icfes_2016 <- icfes_2016 %>%
+  filter(str_starts(PERIODO, "2016") & COLE_DEPTO_UBICACION == "ANTIOQUIA") %>%
+  select(everything())
+```
+
+```{r}
+#| label: guardar-datos2016
+save(icfes_2016, idf, file = "icfes_2016.rdata")
+```
+
+
 
 
 ```{r}
