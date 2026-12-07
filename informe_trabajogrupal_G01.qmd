@@ -45,6 +45,68 @@ En esta sección se analiza la calidad de los datos utilizados en el informe, ev
 <!-- SECCIÓN: Descriptivos univariados -->
 
 
+### Diagnóstico técnico de los datos
+
+```{r}
+#| label: calidad-carga
+load(here("icfes_2016.rdata"))
+idf_mun <- idf[[2]]
+est_raw <- read_excel(here("datos", "datos_unidos.xlsx"))
+cod_idf <- names(idf_mun)[str_detect(names(idf_mun), regex("^c[oó]digo", ignore_case = TRUE))][1]
+
+tibble(base = c("ICFES 2016", "IDF municipios", "Unida"),
+       filas = c(nrow(icfes_2016), nrow(idf_mun), nrow(est_raw)),
+       columnas = c(ncol(icfes_2016), ncol(idf_mun), ncol(est_raw))) |> knitr::kable()
+```
+
+```{r}
+#| label: calidad-duplicados
+tibble(base = c("ICFES", "IDF"),
+       filas_duplicadas = c(sum(duplicated(icfes_2016)), sum(duplicated(idf_mun))),
+       municipios_repetidos = c(NA, sum(duplicated(idf_mun[[cod_idf]])))) |> knitr::kable()
+```
+
+```{r}
+#| label: calidad-faltantes
+pct_na <- \(d) d |> summarise(across(everything(), ~mean(is.na(.)) * 100)) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "pct_na") |>
+  filter(pct_na > 0) |> arrange(desc(pct_na))
+
+pct_na(icfes_2016) |> head(15) |> knitr::kable(digits = 1, caption = "ICFES: variables con faltantes")
+pct_na(idf_mun) |> knitr::kable(digits = 1, caption = "IDF: variables con faltantes")
+```
+
+```{r}
+#| label: calidad-codigos
+cod_icfes <- unique(as.character(icfes_2016$COLE_COD_MCPIO_UBICACION))
+cod_idf_v <- unique(as.character(idf_mun[[cod_idf]]))
+
+list(solo_icfes = setdiff(cod_icfes, cod_idf_v),
+     solo_idf   = length(setdiff(cod_idf_v, cod_icfes)))
+
+table(longitud_icfes = nchar(cod_icfes))
+table(prefijo_icfes = str_sub(cod_icfes, 1, 2))
+
+est_raw |> filter(is.na(`Indicador de desempeño Fiscal 7/`)) |>
+  distinct(COLE_COD_MCPIO_UBICACION, COLE_MCPIO_UBICACION)
+```
+
+```{r}
+#| label: calidad-metodologia
+table(icfes_2016$PERIODO)
+```
+
+**Hallazgos del diagnóstico.**
+
+*Tamaño y unión.* La base del ICFES para Antioquia en 2016 tiene 73.332 estudiantes y 51 variables; el IDF tiene 125 municipios y 19 variables. La base unida conserva las 73.332 filas del ICFES, por lo que la unión no eliminó ni duplicó estudiantes.
+
+*Duplicados.* El IDF no tiene filas ni municipios repetidos. El ICFES tiene 126 filas idénticas (0,17 % del total), que se reportan como un posible problema de calidad.
+
+*Faltantes.* El IDF no presenta datos faltantes. En el ICFES, 11 de las 51 variables tienen faltantes: `COLE_BILINGUE` (11,4 %), `COLE_CARACTER` (1,18 %) y nueve variables del grupo `FAMI_` (0,877 % cada una). Los faltantes son bajos en general, aunque `COLE_BILINGUE` merece cuidado si se usa en el análisis.
+
+*Códigos.* Los códigos DANE tienen 5 dígitos y todos inician en 05 (Antioquia). Los 125 municipios del ICFES coinciden con los 125 del IDF, y ningún estudiante quedó sin valor de IDF tras la unión.
+
+*Metodología.* Los datos corresponden a un solo año, así que no es posible evaluar cambios del IDF en el tiempo. El ICFES de 2016 contiene dos periodos: 300 estudiantes (0,4 %) en 20161 y 73.032 (99,6 %) en 20162.
 
 <!-- SECCIÓN: Comparación por grupos -->
 ## 3. COMPARACIÓN POR GRUPOS 
