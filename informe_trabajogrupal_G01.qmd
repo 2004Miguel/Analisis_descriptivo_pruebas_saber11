@@ -104,10 +104,15 @@ library(here)
 library(knitr)
 
 theme_set(theme_minimal(base_size = 11))
+col_rosa   <- "#F4A6C3"
+col_verde  <- "#9FD8A8"
+col_morado <- "#B9A3E3"
+paleta_rv  <- c(col_rosa, col_verde)               # grupos de 2
+paleta_rvm <- c(col_rosa, col_verde, col_morado)   # grupos de 3 o más
 
 # Eliminar los registros duplicados
-
-est <- read_excel(here("datos", "datos_unidos.xlsx")) |>
+ruta_datos <- "datos/datos_unidos.xlsx"
+est <- read_excel(ruta_datos) |>
   distinct() |>
   transmute(
     estu_consecutivo = ESTU_CONSECUTIVO,
@@ -130,7 +135,7 @@ est <- read_excel(here("datos", "datos_unidos.xlsx")) |>
                                      "3 a 5" = c("3", "4", "5"),
                                      "6"     = "6"))
 
-# --- Nivel municipio (una fila por municipio) ---------------------------------
+# --- Nivel municipio 
 base <- est |>
   group_by(cod_mun, municipio) |>
   summarise(
@@ -144,9 +149,8 @@ base <- est |>
     .groups = "drop"
   )
 
-# --- Funciones auxiliares -----------------------------------------------------
-# Caja paralela con el n de cada grupo en el eje y los municipios como puntos
-caja <- function(df, grupo, y, ylab) {
+# --- Funciones auxiliares 
+caja <- function(df, grupo, y, ylab, ylim = NULL, paso = NULL, paleta = paleta_rv) {
   d <- df |>
     filter(!is.na(.data[[grupo]]), !is.na(.data[[y]])) |>
     mutate(g = droplevels(.data[[grupo]])) |>
@@ -156,11 +160,23 @@ caja <- function(df, grupo, y, ylab) {
     arrange(g) |>
     mutate(et = fct_inorder(paste0(g, "\n(n = ", n_g, ")")))
 
-  ggplot(d, aes(et, .data[[y]])) +
-    geom_boxplot(fill = "grey85", outlier.shape = NA) +
+  p <- ggplot(d, aes(et, .data[[y]], fill = et)) +
+    geom_boxplot(outlier.shape = NA) +
     geom_point(position = position_jitter(width = .15, height = 0, seed = 1),
                alpha = .5, size = 1.4) +
-    labs(x = NULL, y = ylab)
+    scale_fill_manual(values = rep(paleta, length.out = nlevels(d$et)),
+                      guide = "none") +
+    labs(x = NULL, y = ylab) +
+    theme(axis.text  = element_text(size = 11),
+          axis.title = element_text(size = 12))
+
+  # Escala del eje y personalizada (rango y separación entre marcas)
+  if (!is.null(ylim)) {
+    p <- p +
+      scale_y_continuous(breaks = seq(ylim[1], ylim[2], by = paso)) +
+      coord_cartesian(ylim = ylim)
+  }
+  p
 }
 
 # Mediana por grupo (a nivel municipio)
@@ -220,4 +236,274 @@ resumen_dif <- function(d, nombre) {
               pct_municipios_a_favor = 100 * mean(dif > 0))
 }
 ```
+
+## Agrupaciones utilizadas
+
+El subconjunto del grupo corresponde únicamente a Antioquia, de modo que la comparación entre departamentos no es posible: todos los municipios pertenecen al mismo departamento. En su lugar se utiliza el **entorno de desarrollo** del DNP (Temprano, Intermedio, Robusto) como agrupación principal, junto con la **categoría de la Ley 617** y la condición de **ciudad capital**. 
+
+Las categorías de la Ley 617 están muy desbalanceadas (101 de los 125 municipios son categoría 6, y las categorías E, 3 y 4 tienen entre 1 y 2 municipios), por lo que en los gráficos y tablas se agrupan en tres niveles: E a 2, 3 a 5 y 6. Además, solo Medellín es ciudad capital.
+
+
+## Diagramas de caja paralelos
+
+Cada punto es un municipio; la caja resume la mediana y los cuartiles de la media municipal del puntaje global y del IDF dentro de cada grupo.
+
+### Entorno de desarrollo
+
+```{r}
+#| label: fig-entorno-puntaje
+#| fig-cap: "Media municipal del puntaje global según entorno de desarrollo"
+#| fig-height: 3.8
+caja(base, "entorno", "media_punt_global", "Media municipal de puntaje global", ylim = c(200, 300), paso = 10, paleta = paleta_rvm)
+```
+
+```{r}
+#| label: fig-entorno-idf
+#| fig-cap: "IDF 2016 según entorno de desarrollo"
+#| fig-height: 3.8
+caja(base, "entorno", "idf", "IDF 2016",ylim = c(40, 100), paso = 5,
+     paleta = paleta_rvm)
+```
+
+La @fig-entorno-puntaje muestra que los municipios con entorno Robusto (n = 16) tienen la mediana de la media municipal del puntaje global más alta (267,9),
+seguidos por Intermedio (n = 94; 243,8) y Temprano (n = 15; 225,6). Las tres cajas no se solapan: el tercer cuartil de Temprano (229,8) queda por debajo del
+primer cuartil de Intermedio (233,4), y el de Intermedio (255,7) por debajo del de Robusto (262,0). Temprano es el grupo más compacto, aunque presenta dos municipios atípicos: Campamento, por encima, y Vigía del Fuerte, por debajo. Intermedio es el más disperso y no presenta atípicos, lo que es coherente con que agrupa muchos municipios heterogéneos.
+
+En el IDF (@fig-entorno-idf), Robusto se separa claramente (mediana 79,8): su primer cuartil (77,6) supera el tercer cuartil de los otros dos grupos (68,1 y
+71,2). Temprano (61,5) e Intermedio (66,4) se solapan, aunque la mediana de Intermedio es unos cinco puntos mayor. Hay municipios atípicos en los tres grupos: Briceño (Temprano, IDF alto), Cáceres y Fredonia (Intermedio, IDF bajos), y Rionegro y San Carlos (Robusto, IDF alto y bajo respectivamente).
+
+En conjunto, el orden Temprano < Intermedio < Robusto se repite en puntaje e IDF, pero la separación es más nítida en el puntaje (tres cajas distintas) que
+en el IDF (Temprano e Intermedio se solapan). 
+
+
+### Categoría de la Ley 617
+
+```{r}
+#| label: fig-ley617-puntaje
+#| fig-cap: "Media municipal del puntaje global según categoría de la Ley 617 (agrupada)"
+#| fig-height: 3.8
+caja(base, "ley617_grupo", "media_punt_global", "Media municipal de puntaje global", ylim = c(200, 300), paso = 10, paleta = paleta_rvm)
+```
+
+```{r}
+#| label: fig-ley617-idf
+#| fig-cap: "IDF 2016 según categoría de la Ley 617 (agrupada)"
+#| fig-height: 3.8
+caja(base, "ley617_grupo", "idf", "IDF 2016", ylim = c(40, 100), paso = 5,
+     paleta = paleta_rvm)
+```
+
+Las categorías de la Ley 617 se agruparon en tres niveles (E a 2, n = 10; 3 a 5, n = 14; y 6, n = 101). La @fig-ley617-puntaje muestra que la mediana de la media
+municipal del puntaje global aumenta con la categoría: 239,2 en la categoría 6, 249,9 en 3 a 5 y 269,9 en E a 2. Sin embargo, las cajas se solapan (el primer
+cuartil de E a 2, 263,1, queda por debajo del tercero de 3 a 5, 270,5), por lo que la separación entre grupos es parcial. La categoría 6, la más baja y la que
+concentra la mayoría de los municipios (101 de 125), tiene una dispersión amplia, similar a la del grupo 3 a 5 y mayor que la de E a 2. 
+
+En el IDF (@fig-ley617-idf) se repite el mismo orden (medianas de 65,6, 75,9 y 80,8), pero aquí las cajas no se solapan. La categoría 6 es la más dispersa  y presenta cuatro municipios atípicos: Briceño, con un IDF alto, y Cáceres, Fredonia y Mutatá, con valores bajos.
+
+### Ciudad capital
+
+```{r}
+#| label: fig-capital-puntaje
+#| fig-cap: "Media municipal del puntaje global: capital y no capital"
+#| fig-height: 3.8
+caja(base, "es_capital", "media_punt_global", "Media municipal de puntaje global", ylim = c(200, 300), paso = 10)
+```
+
+```{r}
+#| label: fig-capital-idf
+#| fig-cap: "IDF 2016: capital y no capital"
+#| fig-height: 3.8
+caja(base, "es_capital", "idf", "IDF 2016", ylim = c(40, 100), paso = 5)
+```
+
+El grupo "Capital" corresponde a un solo municipio, Medellín, por lo que no hay una distribución que comparar. En la @fig-capital-puntaje, Medellín (media municipal de 263,1) queda por encima de la mediana de los demás municipios (243,7), pero hay 21 municipios con una media mayor, entre ellos Envigado, Sabaneta, Retiro y La Estrella. En el IDF (@fig-capital-idf), Medellín (81,15) está entre los municipios mejor posicionados: solo 7 tienen un valor más alto, y la mediana de los demás es de 66,8. Por eso este gráfico solo sirve para ubicar a Medellín frente al resto, no para sacar conclusiones sobre las ciudades capitales.
+
+```{r}
+#| label: dotaciones
+#| eval: false
+# Activar (eval: true) cuando la base tenga la columna dotaciones_iniciales
+base <- base |>
+  mutate(dotaciones_iniciales = factor(dotaciones_iniciales,
+                                       levels = c("C", "G1", "G2", "G3", "G4", "G5")))
+caja(base, "dotaciones_iniciales", "media_punt_global", "Media municipal de puntaje global")
+caja(base, "dotaciones_iniciales", "idf", "IDF 2016")
+```
+
+## Medianas por grupo y diferencia entre grupos extremos
+
+```{r}
+#| label: tbl-medianas-entorno
+t_ent <- tabla_medianas(base, "entorno")
+kable(t_ent, digits = 1, caption = "Medianas por entorno de desarrollo")
+kable(extremos(t_ent), digits = 1, caption = "Diferencia entre grupos extremos (entorno de desarrollo)")
+```
+
+```{r}
+#| label: tbl-medianas-ley617
+t_ley <- tabla_medianas(base, "ley617_grupo")
+kable(t_ley, digits = 1, caption = "Medianas por categoría de la Ley 617 (agrupada)")
+kable(extremos(t_ley), digits = 1, caption = "Diferencia entre grupos extremos (Ley 617)")
+```
+
+```{r}
+#| label: tbl-medianas-capital
+t_cap <- tabla_medianas(base, "es_capital")
+kable(t_cap, digits = 1, caption = "Medianas: capital y no capital")
+kable(extremos(t_cap), digits = 1, caption = "Diferencia entre grupos extremos (capital)")
+```
+
+Para el entorno de desarrollo, los grupos extremos son Robusto (mediana más alta) y Temprano (mediana más baja), tanto en la media municipal del puntaje global
+como en el IDF, con diferencias de 42,2 puntos y 18,3 puntos, respectivamente. En la Ley 617, los extremos son E a 2 y 6 en ambas variables, con diferencias de
+30,7 y 15,1. En el caso de la capital, Medellín (único municipio del grupo) supera a la mediana de los demás en 19,4 puntos de puntaje y 14,3 de IDF.
+
+Aunque las diferencias en puntos son mayores en el puntaje, no son comparables con las del IDF porque ambas variables tienen escalas distintas. Medidas en
+desviaciones estándar de los municipios, las diferencias son de magnitud similar en el entorno (2,4 frente a 2,2) y en la Ley 617 (1,7 frente a 1,8), y
+en la capital la diferencia es mayor en el IDF (1,7 frente a 1,1). Por tanto, el entorno de desarrollo es la agrupación que más separa a los municipios en
+ambas variables. Hay que tener en cuenta que algunos grupos extremos son pequeños (Temprano, n = 15; Robusto, n = 16; E a 2, n = 10; Capital, n = 1), por lo que estas diferencias deben tomarse con precaución.
+
+## Colegios oficiales y no oficiales, zona urbana y rural
+
+### A nivel estudiante
+
+```{r}
+#| label: tbl-est-naturaleza
+#| tbl-cap: "Puntaje global por naturaleza del colegio (estudiantes)"
+fmt_n <- function(x) formatC(x, format = "d", big.mark = ".")
+fmt_d <- function(x) formatC(x, format = "f", digits = 1,
+                             big.mark = ".", decimal.mark = ",")
+
+resumen_est(est, "naturaleza") |>
+  transmute(Naturaleza = recode(as.character(grupo),
+                                "OFICIAL" = "Oficial", "NO OFICIAL" = "No oficial"),
+            n       = fmt_n(n),
+            Media   = fmt_d(media),
+            Mediana = fmt_d(mediana),
+            DE      = fmt_d(de),
+            RIC     = fmt_d(ric)) |>
+  kable(align = c("l", "r", "r", "r", "r", "r"))
+```
+
+```{r}
+#| label: tbl-est-area
+#| tbl-cap: "Puntaje global por área de ubicación del colegio (estudiantes)"
+resumen_est(est, "area") |>
+  transmute(`Área`  = recode(as.character(grupo),
+                             "URBANO" = "Urbano", "RURAL" = "Rural"),
+            n       = fmt_n(n),
+            Media   = fmt_d(media),
+            Mediana = fmt_d(mediana),
+            DE      = fmt_d(de),
+            RIC     = fmt_d(ric)) |>
+  kable(align = c("l", "r", "r", "r", "r", "r"))
+```
+
+```{r}
+#| label: fig-est-naturaleza
+#| fig-cap: "Puntaje global de los estudiantes según naturaleza y área del colegio"
+#| fig-height: 3.8
+ggplot(est, aes(naturaleza, punt_global, fill = area)) +
+  geom_boxplot(outlier.alpha = .1, position = position_dodge(width = .8)) +
+  scale_fill_manual(values = paleta_rv) +
+  labs(x = NULL, y = "Puntaje global", fill = "Área")
+```
+
+La @fig-est-naturaleza muestra que el grupo con mayor puntaje es el de colegios no oficiales rurales, con la mediana más alta (324) y el puntaje máximo de toda
+la base (476). La relación entre zona rural y urbana no se mantiene entre tipos de colegio: en los colegios oficiales, los estudiantes urbanos tienen mayor
+puntaje que los rurales (medianas de 256 y 235), mientras que en los no oficiales ocurre lo contrario (324 en la zona rural y 267 en la urbana).
+
+Las cajas de oficial urbano, oficial rural y no oficial urbano se solapan, por lo que las diferencias entre ellas son moderadas. La caja de no oficial rural
+solo se solapa con la de no oficial urbano. Los colegios no oficiales son más dispersos (RIC de 93 en el urbano frente a 64 en el oficial urbano), mientras que los oficiales concentran la mayoría de los atípicos altos.
+
+Conviene tener presente que el grupo no oficial rural es pequeño (906 estudiantes) y proviene de pocos colegios, por lo que su desempeño no debe generalizarse a todos los colegios rurales no oficiales.
+
+### A nivel municipio
+
+Se calcula la media municipal por tipo de colegio y se compara solo en los municipios que tienen al menos `r n_min` estudiantes de cada tipo; los demás se excluyen.
+
+
+```{r}
+#| label: tbl-mun-dif
+#| tbl-cap: "Diferencia de medias municipales entre tipos de colegio. Comparables: municipios con datos suficientes en ambos tipos; Mediana dif.: mediana de la diferencia entre las medias municipales (puntos); % a favor: porcentaje de municipios donde el primer grupo supera al segundo."
+fmt_d <- function(x) formatC(x, format = "f", digits = 1,
+                             big.mark = ".", decimal.mark = ",")
+
+mun_nat  <- mun_por_tipo("naturaleza") |> mutate(dif = media_no_oficial - media_oficial)
+mun_area <- mun_por_tipo("area")       |> mutate(dif = media_urbano - media_rural)
+
+bind_rows(resumen_dif(mun_nat,  "No oficial − Oficial"),
+          resumen_dif(mun_area, "Urbano − Rural")) |>
+  transmute(`Comparación` = comparacion,
+            Comparables   = municipios_comparables,
+            `Mediana dif.` = fmt_d(mediana_dif),
+            `% a favor`    = fmt_d(pct_municipios_a_favor),
+            Excluidos      = nrow(base) - municipios_comparables) |>
+  kable(align = c("l", "r", "r", "r", "r"))
+```
+
+```{r}
+#| label: fig-mun-naturaleza
+#| fig-cap: "Media municipal del puntaje global: colegios oficiales y no oficiales"
+#| fig-height: 3.8
+mun_nat |>
+  select(cod_mun, media_oficial, media_no_oficial) |>
+  pivot_longer(-cod_mun, names_to = "tipo", values_to = "media") |>
+  mutate(tipo = recode(tipo, media_oficial = "Oficial", media_no_oficial = "No oficial")) |>
+  filter(!is.na(media)) |>
+  ggplot(aes(tipo, media, fill = tipo)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_point(position = position_jitter(width = .15, height = 0, seed = 1), alpha = .4, size = 1.2) +
+  labs(x = NULL, y = "Media municipal de puntaje global")
+```
+
+```{r}
+#| label: fig-mun-area
+#| fig-cap: "Media municipal del puntaje global: zona urbana y rural"
+#| fig-height: 3.8
+mun_area |>
+  select(cod_mun, media_urbano, media_rural) |>
+  pivot_longer(-cod_mun, names_to = "tipo", values_to = "media") |>
+  mutate(tipo = recode(tipo, media_urbano = "Urbano", media_rural = "Rural")) |>
+  filter(!is.na(media)) |>
+  ggplot(aes(tipo, media, fill = tipo)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_point(position = position_jitter(width = .15, height = 0, seed = 1), alpha = .4, size = 1.2) +
+  labs(x = NULL, y = "Media municipal de puntaje global")
+```
+Con al menos 10 estudiantes de cada tipo se pudieron comparar 37 municipios en oficial frente a no oficial y 92 en urbano frente a rural; se excluyeron 88 y 33, respectivamente. En el primer caso, la exclusión se debe a que 88 municipios no tienen colegios de uno de los dos tipos, casi siempre porque no hay colegios no oficiales; en el segundo, 26 no tienen zona urbana o rural y los 7 restantes tienen menos de 10 estudiantes en alguna de las dos. La mediana de la diferencia entre las medias municipales es de 19,5 puntos a favor de los colegios no oficiales (que superan a los oficiales en el 64,9 % de los municipios) y de 9,2 puntos a favor de la zona urbana (que supera a la rural en el 71,7 %). La dirección coincide con la del nivel estudiante, donde las medianas difieren en 17 puntos entre no oficiales y oficiales (270 frente a 253) y en 18 entre urbano y rural (258 frente a 240). Sin embargo, la ventaja no es general: en cerca de uno de cada tres municipios ocurre lo contrario (35,1 % en naturaleza y 28,3 % en área). Los resultados son estables frente a `n_min`: con 5, 20 o 30 estudiantes la mediana de la diferencia se mantiene entre 18 y 20 puntos en naturaleza y alrededor de 9 en área, y el porcentaje a favor entre 65 % y 68 % y entre 69 % y 72 %, aunque el número de municipios comparables baja a 32 y 28 en naturaleza y a 74 y 65 en área.
+
+## ¿Cambia la conclusión según el nivel de agregación?
+
+```{r}
+#| label: tbl-simpson
+est |>
+  group_by(area, naturaleza) |>
+  summarise(n = n(), media = mean(punt_global, na.rm = TRUE),
+            mediana = median(punt_global, na.rm = TRUE), .groups = "drop") |>
+  group_by(area) |>
+  mutate(pct_del_area = 100 * n / sum(n)) |>
+  ungroup() |>
+  kable(digits = 1, caption = "Puntaje global según área y naturaleza del colegio (estudiantes)")
+```
+
+```{r}
+#| label: tbl-agregacion
+dif_est <- function(var, a, b) {
+  median(est$punt_global[est[[var]] == a], na.rm = TRUE) -
+    median(est$punt_global[est[[var]] == b], na.rm = TRUE)
+}
+
+tibble(
+  comparacion = c("No oficial − Oficial", "Urbano − Rural"),
+  dif_mediana_estudiantes = c(dif_est("naturaleza", "NO OFICIAL", "OFICIAL"),
+                              dif_est("area", "URBANO", "RURAL")),
+  dif_mediana_municipios  = c(median(mun_nat$dif,  na.rm = TRUE),
+                              median(mun_area$dif, na.rm = TRUE)),
+  pct_municipios_a_favor  = c(100 * mean(mun_nat$dif  > 0, na.rm = TRUE),
+                              100 * mean(mun_area$dif > 0, na.rm = TRUE))
+) |>
+  kable(digits = 1, caption = "Diferencias según el nivel de agregación")
+```
+
+La conclusión no cambia de dirección entre niveles, pero sí de tamaño: la mediana de los estudiantes de colegios no oficiales supera a la de los oficiales en 17 puntos (270 frente a 253), frente a 19,5 puntos en la mediana de las diferencias municipales; en urbano frente a rural, la brecha entre estudiantes (18 puntos) es el doble de la municipal (9,2). Al cruzar naturaleza y área no hay paradoja de Simpson en sentido estricto, porque la ventaja de los no oficiales se mantiene en ambas zonas, pero su tamaño cambia mucho: 10,9 puntos en la media urbana (266,7 frente a 255,8) y 84,2 en la rural (321,6 frente a 237,4). La composición distorsiona la comparación general: el 95 % de los estudiantes de colegios no oficiales está en zona urbana, mientras que el 15 % de los de colegios oficiales (8.084 de 55.078) está en zona rural, donde el puntaje es más bajo, de modo que el promedio general de los oficiales queda por debajo del que tendrían en zona urbana. El grupo rural no oficial llama la atención por su puntaje (mediana de 324) y su tamaño (906 estudiantes), pero proviene de apenas 29 colegios en 12 municipios, concentrados en el área metropolitana y el Oriente cercano (Medellín, Envigado, La Estrella, Retiro y Rionegro reúnen más de la mitad de los estudiantes del grupo), por lo que no debe leerse como un efecto de "lo rural no oficial" en general. La falacia ecológica aparece porque, aunque en el 64,9 % de los municipios la media de los no oficiales supera a la de los oficiales, en el 35,1 % ocurre lo contrario, y además la media municipal da el mismo peso a un municipio pequeño que a uno grande, por lo que no se puede asumir que un estudiante de un colegio no oficial obtenga más puntaje que uno de un colegio oficial. En conjunto, los datos muestran que los colegios no oficiales y las zonas urbanas tienen puntajes más altos en promedio, pero estas diferencias dependen del nivel de agregación y de la composición de los grupos, y al ser un análisis descriptivo no permiten atribuirlas a la naturaleza o al área del colegio.
+
 <!-- SECCIÓN: Relación bivariada IDF – Saber 11 -->
