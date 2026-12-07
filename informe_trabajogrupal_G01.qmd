@@ -1,7 +1,35 @@
 ---
-title: "Informe"
-format: html
+title: "Informe: Indice de Desmpeño Fiscal y Pruebas Saber 11 - Antioquia 2016"
+subtitle: "Estadística Descriptiva & Análisis Exploratorio de Datos [EDAED]"
+author:
+  - "Lina Isabel Mejía Rivera"
+  - "Valentina Hernández Sierra"
+  - "Miguel Anjel Salazar Jaramillo"
+  - "Pablo José Osorio Quintero"
+date: today
+date-format: "D [de] MMMM [de] YYYY"
+lang: es
+format:
+  pdf:
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    fontsize: 11pt
+    papersize: letter
+    geometry:
+      - margin=2.5cm
+    colorlinks: true
+    linkcolor: blue
+    urlcolor: blue
+    fig-pos: "H"
+    fig-cap-location: bottom
+    tbl-cap-location: top
+execute:
+  echo: false
+  warning: false
+  message: false
 ---
+
 <!-- SECCIÓN: Calidad de los datos -->
 
 ```{r}
@@ -62,39 +90,134 @@ save(icfes_2016, idf, file = "icfes_2016.rdata")
 
 
 <!-- SECCIÓN: Comparación por grupos -->
+## 3. COMPARACIÓN POR GRUPOS 
+
+Esta sección busca comparar el puntaje global ICFES y el Indice de Desempeño Fiscal entre grupos de municipios y entre tipos de colegio, con los datos pertenecientes a Antioquia año 2016.
 
 ```{r}
+#| label: setup-grupos
+#| include: false
+
 library(tidyverse)
 library(readxl)
 library(here)
 library(knitr)
 
+theme_set(theme_minimal(base_size = 11))
+
+# Eliminar los registros duplicados
+
 est <- read_excel(here("datos", "datos_unidos.xlsx")) |>
-  rename(
+  distinct() |>
+  transmute(
+    estu_consecutivo = ESTU_CONSECUTIVO,
+    periodo     = PERIODO,
     cod_mun     = COLE_COD_MCPIO_UBICACION,
     municipio   = COLE_MCPIO_UBICACION,
-    naturaleza  = COLE_NATURALEZA,
-    area        = COLE_AREA_UBICACION,
+    naturaleza  = factor(COLE_NATURALEZA, levels = c("OFICIAL", "NO OFICIAL")),
+    area        = factor(COLE_AREA_UBICACION, levels = c("URBANO", "RURAL")),
+    punt_global = as.numeric(PUNT_GLOBAL),
     idf         = `Indicador de desempeño Fiscal 7/`,
-    ley617      = `Categoría Ley 617 de 2000`,
-    capital     = `Ciudades Capitales`
+    entorno     = factor(`Entorno de desarrollo`,
+                         levels = c("Temprano", "Intermedio", "Robusto")),
+    ley617      = factor(`Categoría Ley 617 de 2000`,
+                         levels = c("E", "1", "2", "3", "4", "5", "6")),
+    es_capital  = factor(`Ciudades Capitales`, levels = c("-", "si"),
+                         labels = c("No capital", "Capital"))
   ) |>
-  mutate(
-    across(starts_with("PUNT_"), as.numeric),
-    punt_global = PUNT_GLOBAL,
-    es_capital  = factor(capital == "si", labels = c("No capital", "Capital")),
-    ley617      = factor(ley617, levels = c("E", "1", "2", "3", "4", "5", "6"))
+  mutate(ley617_grupo = fct_collapse(ley617,
+                                     "E a 2" = c("E", "1", "2"),
+                                     "3 a 5" = c("3", "4", "5"),
+                                     "6"     = "6"))
+
+# --- Nivel municipio (una fila por municipio) ---------------------------------
+base <- est |>
+  group_by(cod_mun, municipio) |>
+  summarise(
+    n_estudiantes     = n(),
+    media_punt_global = mean(punt_global, na.rm = TRUE),
+    idf               = first(idf),
+    entorno           = first(entorno),
+    ley617            = first(ley617),
+    ley617_grupo      = first(ley617_grupo),
+    es_capital        = first(es_capital),
+    .groups = "drop"
   )
 
-table(est$PERIODO)                       # ¿uno o dos periodos?
-table(est$naturaleza, useNA = "ifany")
-table(est$area, useNA = "ifany")
-sum(is.na(est$punt_global))              # puntajes faltantes
-sum(is.na(est$idf))                      # estudiantes sin IDF (unión fallida)
-est |> filter(is.na(idf)) |> count(municipio)   # qué municipios no se unieron
+# --- Funciones auxiliares -----------------------------------------------------
+# Caja paralela con el n de cada grupo en el eje y los municipios como puntos
+caja <- function(df, grupo, y, ylab) {
+  d <- df |>
+    filter(!is.na(.data[[grupo]]), !is.na(.data[[y]])) |>
+    mutate(g = droplevels(.data[[grupo]])) |>
+    group_by(g) |>
+    mutate(n_g = n()) |>
+    ungroup() |>
+    arrange(g) |>
+    mutate(et = fct_inorder(paste0(g, "\n(n = ", n_g, ")")))
 
-# ¿el IDF es único dentro de cada municipio?
-est |> group_by(cod_mun) |> summarise(k = n_distinct(idf)) |> count(k)
+  ggplot(d, aes(et, .data[[y]])) +
+    geom_boxplot(fill = "grey85", outlier.shape = NA) +
+    geom_point(position = position_jitter(width = .15, height = 0, seed = 1),
+               alpha = .5, size = 1.4) +
+    labs(x = NULL, y = ylab)
+}
+
+# Mediana por grupo (a nivel municipio)
+tabla_medianas <- function(df, grupo) {
+  df |>
+    filter(!is.na(.data[[grupo]])) |>
+    group_by(grupo = .data[[grupo]]) |>
+    summarise(n_municipios = n(),
+              mediana_puntaje = median(media_punt_global, na.rm = TRUE),
+              mediana_idf     = median(idf, na.rm = TRUE),
+              .groups = "drop")
+}
+
+# Diferencia entre los grupos con mediana más alta y más baja
+extremos <- function(tab) {
+  f <- function(col, nombre) {
+    tab |>
+      summarise(variable = nombre,
+                grupo_mas_alto = as.character(grupo[which.max(.data[[col]])]),
+                grupo_mas_bajo = as.character(grupo[which.min(.data[[col]])]),
+                diferencia = max(.data[[col]]) - min(.data[[col]]))
+  }
+  bind_rows(f("mediana_puntaje", "Media municipal de puntaje global"),
+            f("mediana_idf", "IDF"))
+}
+
+# Resumen de puntaje por tipo de colegio (nivel estudiante)
+resumen_est <- function(df, var) {
+  df |>
+    group_by(grupo = .data[[var]]) |>
+    summarise(n = n(),
+              media   = mean(punt_global, na.rm = TRUE),
+              mediana = median(punt_global, na.rm = TRUE),
+              de      = sd(punt_global, na.rm = TRUE),
+              ric     = IQR(punt_global, na.rm = TRUE),
+              .groups = "drop")
+}
+
+# Media municipal por tipo de colegio, una columna por tipo
+n_min <- 10   # mínimo de estudiantes de cada tipo para comparar en un municipio
+
+mun_por_tipo <- function(var) {
+  est |>
+    mutate(tipo = str_replace_all(str_to_lower(as.character(.data[[var]])), " ", "_")) |>
+    group_by(cod_mun, municipio, tipo) |>
+    summarise(media = mean(punt_global, na.rm = TRUE), n = n(), .groups = "drop") |>
+    filter(n >= n_min) |>
+    pivot_wider(names_from = tipo, values_from = c(media, n), names_glue = "{.value}_{tipo}")
+}
+
+resumen_dif <- function(d, nombre) {
+  d |>
+    filter(!is.na(dif)) |>
+    summarise(comparacion = nombre,
+              municipios_comparables = n(),
+              mediana_dif = median(dif),
+              pct_municipios_a_favor = 100 * mean(dif > 0))
+}
 ```
-
 <!-- SECCIÓN: Relación bivariada IDF – Saber 11 -->
