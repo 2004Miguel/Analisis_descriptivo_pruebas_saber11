@@ -31,7 +31,15 @@ execute:
 ---
 
 <!-- SECCIÓN: Calidad de los datos -->
+## CALIDAD DE LOS DATOS
 
+En esta sección se analiza la calidad de los datos utilizados en el informe, evaluando aspectos como la completitud, consistencia y precisión de los mismos y fuentes.
+
+1. **adquisición de datos**: Los datos obtenidos para este anális provienen del sitio web *https://www.datos.gov.co/Educaci-n/Resultados-nicos-Saber-11/kgxf-xxbe/about_data* el cual contiene información sobre los resultados de las pruebas Saber 11 que en este caso, solo nos interesa la información de los estudiantes de Antioquia en el año 2016. También se uso información del *Indice de Desempeño Fiscal* (IDF) de los municipios de Antioquia, el cual se encuentra en el sitio web *https://ciffit.dnp.gov.co/CIFFIT/DesempenoFiscal*.
+
+2. **carga de datos**: Inicialmente se usó el archivo **icfes.rdata** facilitado por el profesor para cargar *TODOS* los datos de los resultados del icfes de todos los años y municipios (al rededor de 7 millones de registros). Posteriormente se filtraron los datos para quedarse solo con los estudiantes de Antioquia en el año 2016. Luego se cargó el archivo **datos/desempenio_fiscal_2016.xlsx** que contiene la información del Indice de Desempeño Fiscal (IDF) de los municipios de Antioquia para el año 2016. A partir del objeto icfes, se crea el archivo **icfes_2016.rdata** con la información que se necesitaba, esto se hizo para no tener que estar cargando cada vez el objeto que contiene los 7 millones de registros lo cual y va a tomar mucho tiempo y a retrasar el desarrollo.
+
+3. **limpieza de datos**: Se realizó una limpieza de los datos para eliminar registros duplicados y se seleccionaron las variables de interés para el análisis. Además, se verificó la consistencia de los nombres de los municipios y se unificaron los nombres de los municipios en ambos datasets (icfes y idf) para asegurar que se puedan comparar correctamente.
 
 
 <!-- SECCIÓN: Descriptivos univariados -->
