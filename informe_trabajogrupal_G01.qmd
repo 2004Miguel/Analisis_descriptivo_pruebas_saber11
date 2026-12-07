@@ -31,63 +31,82 @@ execute:
 ---
 
 <!-- SECCIÓN: Calidad de los datos -->
+# CALIDAD DE LOS DATOS
 
-```{r}
-#| label: instalación-paquetes
-install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "renv", "ggplot2"))
-```
+En esta sección se analiza la calidad de los datos utilizados en el informe, evaluando aspectos como la completitud, consistencia y precisión de los mismos y fuentes.
 
-```{r}
-#| label: carga-paquetes
-library(tidyverse)
-library(here)
-library(readxl)
-library(scales)
-```
+1. **adquisición de datos**: Los datos obtenidos para este anális provienen del sitio web *https://www.datos.gov.co/Educaci-n/Resultados-nicos-Saber-11/kgxf-xxbe/about_data* el cual contiene información sobre los resultados de las pruebas Saber 11 que en este caso, solo nos interesa la información de los estudiantes de Antioquia en el año 2016. También se uso información del *Indice de Desempeño Fiscal* (IDF) de los municipios de Antioquia, el cual se encuentra en el sitio web *https://ciffit.dnp.gov.co/CIFFIT/DesempenoFiscal*.
 
+2. **carga de datos**: Inicialmente se usó el archivo **icfes.rdata** facilitado por el profesor para cargar *TODOS* los datos de los resultados del icfes de todos los años y municipios (al rededor de 7 millones de registros). Posteriormente se filtraron los datos para quedarse solo con los estudiantes de Antioquia en el año 2016. Luego se cargó el archivo **datos/desempenio_fiscal_2016.xlsx** que contiene la información del Indice de Desempeño Fiscal (IDF) de los municipios de Antioquia para el año 2016. A partir del objeto icfes, se crea el archivo **icfes_2016.rdata** con la información que se necesitaba, esto se hizo para no tener que estar cargando cada vez el objeto que contiene los 7 millones de registros lo cual y va a tomar mucho tiempo y a retrasar el desarrollo.
 
-```{r}
-#| label: carga-datos
-# load("icfes.rdata")
-ruta <- here("datos", "desempenio_fiscal_2016.xlsx")
-hojas <- excel_sheets(ruta)
-idf <- setNames(
-    lapply(seq_along(hojas), function(i) {
-        if(i==1){
-            read_excel(ruta, sheet = hojas[i], skip = 7, n_max = 32)
-        } else {
-            read_excel(ruta, sheet = hojas[i], skip=7, n_max=1101)
-        }
-}), 
-hojas
-)
+3. **limpieza de datos**: Se realizó una limpieza de los datos para eliminar registros duplicados y se seleccionaron las variables de interés para el análisis. Además, se verificó la consistencia de los nombres de los municipios y se unificaron los nombres de los municipios en ambos datasets (icfes y idf) para asegurar que se puedan comparar correctamente.
 
-idf[[1]] <- idf[[1]] %>%
-  filter(Departamento == "ANTIOQUIA") %>%
-  select(everything())
-
-idf[[2]] <- idf[[2]] %>%
-  filter(Dpto == "Antioquia") %>%
-  select(everything())
-```
-
-
-
-```{r}
-#| label: filtrar-2016
-icfes_2016 <- icfes_2016 %>%
-  filter(str_starts(PERIODO, "2016") & COLE_DEPTO_UBICACION == "ANTIOQUIA") %>%
-  select(everything())
-```
-
-```{r}
-#| label: guardar-datos2016
-save(icfes_2016, idf, file = "icfes_2016.rdata")
-```
 
 <!-- SECCIÓN: Descriptivos univariados -->
 
 
+### Diagnóstico técnico de los datos
+
+```{r}
+#| label: calidad-carga
+load(here("icfes_2016.rdata"))
+idf_mun <- idf[[2]]
+est_raw <- read_excel(here("datos", "datos_unidos.xlsx"))
+cod_idf <- names(idf_mun)[str_detect(names(idf_mun), regex("^c[oó]digo", ignore_case = TRUE))][1]
+
+tibble(base = c("ICFES 2016", "IDF municipios", "Unida"),
+       filas = c(nrow(icfes_2016), nrow(idf_mun), nrow(est_raw)),
+       columnas = c(ncol(icfes_2016), ncol(idf_mun), ncol(est_raw))) |> knitr::kable()
+```
+
+```{r}
+#| label: calidad-duplicados
+tibble(base = c("ICFES", "IDF"),
+       filas_duplicadas = c(sum(duplicated(icfes_2016)), sum(duplicated(idf_mun))),
+       municipios_repetidos = c(NA, sum(duplicated(idf_mun[[cod_idf]])))) |> knitr::kable()
+```
+
+```{r}
+#| label: calidad-faltantes
+pct_na <- \(d) d |> summarise(across(everything(), ~mean(is.na(.)) * 100)) |>
+  pivot_longer(everything(), names_to = "variable", values_to = "pct_na") |>
+  filter(pct_na > 0) |> arrange(desc(pct_na))
+
+pct_na(icfes_2016) |> head(15) |> knitr::kable(digits = 1, caption = "ICFES: variables con faltantes")
+pct_na(idf_mun) |> knitr::kable(digits = 1, caption = "IDF: variables con faltantes")
+```
+
+```{r}
+#| label: calidad-codigos
+cod_icfes <- unique(as.character(icfes_2016$COLE_COD_MCPIO_UBICACION))
+cod_idf_v <- unique(as.character(idf_mun[[cod_idf]]))
+
+list(solo_icfes = setdiff(cod_icfes, cod_idf_v),
+     solo_idf   = length(setdiff(cod_idf_v, cod_icfes)))
+
+table(longitud_icfes = nchar(cod_icfes))
+table(prefijo_icfes = str_sub(cod_icfes, 1, 2))
+
+est_raw |> filter(is.na(`Indicador de desempeño Fiscal 7/`)) |>
+  distinct(COLE_COD_MCPIO_UBICACION, COLE_MCPIO_UBICACION)
+```
+
+```{r}
+#| label: calidad-metodologia
+table(icfes_2016$PERIODO)
+```
+
+**Hallazgos del diagnóstico.**
+
+*Tamaño y unión.* La base del ICFES para Antioquia en 2016 tiene 73.332 estudiantes y 51 variables; el IDF tiene 125 municipios y 19 variables. La base unida conserva las 73.332 filas del ICFES, por lo que la unión no eliminó ni duplicó estudiantes.
+
+*Duplicados.* El IDF no tiene filas ni municipios repetidos. El ICFES tiene 126 filas idénticas (0,17 % del total), que se reportan como un posible problema de calidad.
+
+*Faltantes.* El IDF no presenta datos faltantes. En el ICFES, 11 de las 51 variables tienen faltantes: `COLE_BILINGUE` (11,4 %), `COLE_CARACTER` (1,18 %) y nueve variables del grupo `FAMI_` (0,877 % cada una). Los faltantes son bajos en general, aunque `COLE_BILINGUE` merece cuidado si se usa en el análisis.
+
+*Códigos.* Los códigos DANE tienen 5 dígitos y todos inician en 05 (Antioquia). Los 125 municipios del ICFES coinciden con los 125 del IDF, y ningún estudiante quedó sin valor de IDF tras la unión.
+
+*Metodología.* Los datos corresponden a un solo año, así que no es posible evaluar cambios del IDF en el tiempo. El ICFES de 2016 contiene dos periodos: 300 estudiantes (0,4 %) en 20161 y 73.032 (99,6 %) en 20162.
 
 <!-- SECCIÓN: Comparación por grupos -->
 ## 3. COMPARACIÓN POR GRUPOS 
@@ -115,27 +134,27 @@ ruta_datos <- "datos/datos_unidos.xlsx"
 est <- read_excel(ruta_datos) |>
   distinct() |>
   transmute(
-    estu_consecutivo = ESTU_CONSECUTIVO,
-    periodo     = PERIODO,
-    cod_mun     = COLE_COD_MCPIO_UBICACION,
-    municipio   = COLE_MCPIO_UBICACION,
-    naturaleza  = factor(COLE_NATURALEZA, levels = c("OFICIAL", "NO OFICIAL")),
-    area        = factor(COLE_AREA_UBICACION, levels = c("URBANO", "RURAL")),
-    punt_global = as.numeric(PUNT_GLOBAL),
-    idf         = `Indicador de desempeño Fiscal 7/`,
-    entorno     = factor(`Entorno de desarrollo`,
-                         levels = c("Temprano", "Intermedio", "Robusto")),
-    ley617      = factor(`Categoría Ley 617 de 2000`,
-                         levels = c("E", "1", "2", "3", "4", "5", "6")),
-    es_capital  = factor(`Ciudades Capitales`, levels = c("-", "si"),
-                         labels = c("No capital", "Capital"))
+    estu_consecutivo = estudiante_consecutivo,
+    periodo          = periodo,
+    cod_mun          = colegio_codigo_municipio_ubicacion,
+    municipio        = colegio_municipio_ubicacion,
+    naturaleza       = factor(colegio_naturaleza, levels = c("OFICIAL", "NO OFICIAL")),
+    area             = factor(colegio_area_ubicacion, levels = c("URBANO", "RURAL")),
+    punt_global      = as.numeric(puntaje_global),
+    idf              = indicador_desempeno_fiscal,
+    entorno          = factor(entorno_desarrollo,
+                              levels = c("Temprano", "Intermedio", "Robusto")),
+    ley617           = factor(categoria_ley_617_2000,
+                              levels = c("E", "1", "2", "3", "4", "5", "6")),
+    es_capital       = factor(ciudades_capitales, levels = c("-", "si"),
+                              labels = c("No capital", "Capital"))
   ) |>
   mutate(ley617_grupo = fct_collapse(ley617,
                                      "E a 2" = c("E", "1", "2"),
                                      "3 a 5" = c("3", "4", "5"),
                                      "6"     = "6"))
 
-# --- Nivel municipio 
+# --- Nivel municipio
 base <- est |>
   group_by(cod_mun, municipio) |>
   summarise(

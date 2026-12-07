@@ -12,7 +12,6 @@ install.packages(c("tidyverse", "here", "janitor", "scales", "readxl", "writexl"
 
 ```{r}
 #| label: carga-paquetes
-#| 
 library(tidyverse)
 library(here)
 library(readxl)
@@ -23,7 +22,48 @@ library(writexl)
 
 ```{r}
 #| label: carga-datos
+# load("icfes.rdata")
+ruta <- here("datos", "desempenio_fiscal_2016.xlsx")
+hojas <- excel_sheets(ruta)
+idf <- setNames(
+    lapply(seq_along(hojas), function(i) {
+        if(i==1){
+            read_excel(ruta, sheet = hojas[i], skip = 7, n_max = 32)
+        } else {
+            read_excel(ruta, sheet = hojas[i], skip=7, n_max=1101)
+        }
+}), 
+hojas
+)
 
+idf[[1]] <- idf[[1]] %>%
+  filter(Departamento == "ANTIOQUIA") %>%
+  select(everything())
+
+idf[[2]] <- idf[[2]] %>%
+  filter(Dpto == "Antioquia") %>%
+  select(everything())
+```
+
+
+
+```{r}
+#| label: filtrar-2016
+icfes_2016 <- icfes_2016 %>%
+  filter(str_starts(PERIODO, "2016") & COLE_DEPTO_UBICACION == "ANTIOQUIA") %>%
+  select(everything())
+```
+
+```{r}
+#| label: guardar-datos2016
+save(icfes_2016, idf, file = "icfes_2016.rdata")
+```
+
+
+
+
+```{r}
+#| label: carga-datos
 load("icfes_2016.rdata")
 ```
 
@@ -105,4 +145,83 @@ datos_unidos <- icfes_2016 |>
       mutate(Código = as.character(Código)),
     by = join_by(COLE_COD_MCPIO_UBICACION == Código)
   )
+```
+
+
+```{r}
+datos <- read_excel(here("datos", "datos_unidos.xlsx"))
+# Verificación de seguridad antes de renombrar
+stopifnot(ncol(datos) == 69)
+
+colnames(datos) <- c(
+  "periodo",
+  "estudiante_tipo_documento",
+  "estudiante_consecutivo",
+  "colegio_area_ubicacion",
+  "colegio_bilingue",
+  "colegio_calendario",
+  "colegio_caracter",
+  "colegio_codigo_dane_establecimiento",
+  "colegio_codigo_dane_sede",
+  "colegio_codigo_departamento_ubicacion",
+  "colegio_codigo_municipio_ubicacion",
+  "colegio_codigo_icfes",
+  "colegio_departamento_ubicacion",
+  "colegio_genero",
+  "colegio_jornada",
+  "colegio_municipio_ubicacion",
+  "colegio_naturaleza",
+  "colegio_nombre_establecimiento",
+  "colegio_nombre_sede",
+  "colegio_sede_principal",
+  "estudiante_codigo_departamento_presentacion",
+  "estudiante_codigo_municipio_presentacion",
+  "estudiante_codigo_departamento_residencia",
+  "estudiante_codigo_municipio_residencia",
+  "estudiante_departamento_presentacion",
+  "estudiante_departamento_residencia",
+  "estudiante_estado_investigacion",
+  "estudiante_tipo",
+  "estudiante_fecha_nacimiento",
+  "estudiante_genero",
+  "estudiante_municipio_presentacion",
+  "estudiante_municipio_residencia",
+  "estudiante_nacionalidad",
+  "estudiante_pais_residencia",
+  "estudiante_privado_libertad",
+  "familia_cuartos_hogar",
+  "familia_educacion_madre",
+  "familia_educacion_padre",
+  "familia_estrato_vivienda",
+  "familia_personas_hogar",
+  "familia_tiene_automovil",
+  "familia_tiene_computador",
+  "familia_tiene_internet",
+  "familia_tiene_lavadora",
+  "desempeno_ingles",
+  "puntaje_ingles",
+  "puntaje_matematicas",
+  "puntaje_sociales_ciudadanas",
+  "puntaje_ciencias_naturales",
+  "puntaje_lectura_critica",
+  "puntaje_global",
+  "orden",
+  "departamento",
+  "municipio",
+  "autofinanciacion_gastos_funcionamiento",
+  "respaldo_servicio_deuda",
+  "dependencia_transferencias_nacion_regalias",
+  "generacion_recursos_propios",
+  "magnitud_inversion",
+  "capacidad_ahorro",
+  "indicador_desempeno_fiscal",
+  "rango_clasificacion",
+  "region_sgr",
+  "tipologia",
+  "entorno_desarrollo",
+  "categoria_ley_617_2000",
+  "sistema_ciudades",
+  "area_metropolitana",
+  "ciudades_capitales"
+)
 ```
