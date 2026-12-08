@@ -640,3 +640,197 @@ tibble(
 La conclusión no cambia de dirección entre niveles, pero sí de tamaño: la mediana de los estudiantes de colegios no oficiales supera a la de los oficiales en 17 puntos (270 frente a 253), frente a 19,5 puntos en la mediana de las diferencias municipales; en urbano frente a rural, la brecha entre estudiantes (18 puntos) es el doble de la municipal (9,2). Al cruzar naturaleza y área no hay paradoja de Simpson en sentido estricto, porque la ventaja de los no oficiales se mantiene en ambas zonas, pero su tamaño cambia mucho: 10,9 puntos en la media urbana (266,7 frente a 255,8) y 84,2 en la rural (321,6 frente a 237,4). La composición distorsiona la comparación general: el 95 % de los estudiantes de colegios no oficiales está en zona urbana, mientras que el 15 % de los de colegios oficiales (8.084 de 55.078) está en zona rural, donde el puntaje es más bajo, de modo que el promedio general de los oficiales queda por debajo del que tendrían en zona urbana. El grupo rural no oficial llama la atención por su puntaje (mediana de 324) y su tamaño (906 estudiantes), pero proviene de apenas 29 colegios en 12 municipios, concentrados en el área metropolitana y el Oriente cercano (Medellín, Envigado, La Estrella, Retiro y Rionegro reúnen más de la mitad de los estudiantes del grupo), por lo que no debe leerse como un efecto de "lo rural no oficial" en general. La falacia ecológica aparece porque, aunque en el 64,9 % de los municipios la media de los no oficiales supera a la de los oficiales, en el 35,1 % ocurre lo contrario, y además la media municipal da el mismo peso a un municipio pequeño que a uno grande, por lo que no se puede asumir que un estudiante de un colegio no oficial obtenga más puntaje que uno de un colegio oficial. En conjunto, los datos muestran que los colegios no oficiales y las zonas urbanas tienen puntajes más altos en promedio, pero estas diferencias dependen del nivel de agregación y de la composición de los grupos, y al ser un análisis descriptivo no permiten atribuirlas a la naturaleza o al área del colegio.
 
 <!-- SECCIÓN: Relación bivariada IDF – Saber 11 -->
+La unidad de análisis es el **municipio**: el puntaje es la media de sus estudiantes y el IDF es una característica del municipio. Las conclusiones son de nivel agregado y no implican causalidad.
+
+```{r}
+#| label: setup-bivariada
+#| include: false
+library(tidyverse); library(readxl); library(here); library(knitr)
+theme_set(theme_minimal(base_size = 11))
+set.seed(2016)
+
+# Nivel municipio (una fila por municipio); las variables fiscales son constantes dentro del municipio
+mun <- read_excel(here("datos", "datos_unidos.xlsx")) |>
+  distinct() |>
+  mutate(across(starts_with("puntaje_"), as.numeric)) |>
+  group_by(
+    cod_mun = str_pad(as.character(colegio_codigo_municipio_ubicacion), width = 5, pad = "0"),
+    municipio = colegio_municipio_ubicacion
+  ) |>
+  summarise(
+    n_estudiantes = n(),
+    punt_global = mean(puntaje_global, na.rm = TRUE),
+    matematicas = mean(puntaje_matematicas, na.rm = TRUE),
+    lectura     = mean(puntaje_lectura_critica, na.rm = TRUE),
+    naturales   = mean(puntaje_ciencias_naturales, na.rm = TRUE),
+    sociales    = mean(puntaje_sociales_ciudadanas, na.rm = TRUE),
+    ingles      = mean(puntaje_ingles, na.rm = TRUE),
+    idf          = first(indicador_desempeno_fiscal),
+    c1_autofin   = first(autofinanciacion_gastos_funcionamiento),
+    c2_deuda     = first(respaldo_servicio_deuda),
+    c3_depend    = first(dependencia_transferencias_nacion_regalias),
+    c4_propios   = first(generacion_recursos_propios),
+    c5_inversion = first(magnitud_inversion),
+    c6_ahorro    = first(capacidad_ahorro),
+    dotaciones   = factor(first(tipologia), levels = LETTERS[1:7]),
+    .groups = "drop"
+  )
+
+ruta_2015 <- here("datos", "desempenio_fiscal_2015.xlsx")
+if (file.exists(ruta_2015)) {
+  x15 <- read_excel(ruta_2015, sheet = 2, skip = 7)
+  mun <- mun |> left_join(
+    tibble(
+      cod_mun = str_pad(as.character(x15$Código), width = 5, pad = "0"),
+      idf_rezago = as.numeric(x15[[which(str_detect(names(x15), "^Indicador de desempe"))[1]]])
+    ),
+    by = "cod_mun"
+  )
+}
+
+ruta_sb <- here("datos", "idf_sin_bonos_2016.xlsx")
+if (file.exists(ruta_sb)) {
+  mun <- mun |> left_join(
+    read_excel(ruta_sb) |>
+      transmute(
+        cod_mun = str_pad(as.character(Código), width = 5, pad = "0"),
+        idf_sin_bonos = as.numeric(idf_sin_bonos)
+      ),
+    by = "cod_mun"
+  )
+}
+
+etq_fiscal <- c(idf = "IDF 2016", idf_rezago = "IDF 2015 (rezago)", idf_sin_bonos = "Nuevo IDF (sin bonos)",
+                c1_autofin = "1. Autofinanciación", c2_deuda = "2. Respaldo de la deuda",
+                c3_depend = "3. Dependencia de transferencias", c4_propios = "4. Recursos propios",
+                c5_inversion = "5. Magnitud de la inversión", c6_ahorro = "6. Capacidad de ahorro")
+etq_fiscal <- etq_fiscal[names(etq_fiscal) %in% names(mun)]
+etq_areas <- c(punt_global = "Global", matematicas = "Matemáticas", lectura = "Lectura crítica",
+               naturales = "C. naturales", sociales = "Sociales", ingles = "Inglés")
+
+# Correlación (Spearman ponderado = Pearson ponderado sobre los rangos)
+cor_met <- function(x, y, metodo = "pearson", w = NULL) {
+  ok <- complete.cases(x, y); x <- x[ok]; y <- y[ok]
+  if (is.null(w)) return(cor(x, y, method = metodo))
+  if (metodo == "spearman") { x <- rank(x); y <- rank(y) }
+  cov.wt(cbind(x, y), wt = w[ok], cor = TRUE)$cor[1, 2]
+}
+# IC bootstrap percentil (remuestrea municipios)
+ic_boot <- function(x, y, metodo, B = 2000) {
+  r <- replicate(B, { i <- sample(seq_along(x), replace = TRUE); cor(x[i], y[i], method = metodo) })
+  quantile(r, c(.025, .975))
+}
+fmt <- function(x, d = 2) formatC(x, format = "f", digits = d)
+```
+
+# 4.1 Diagrama de dispersión
+
+```{r}
+#| label: fig-dispersion
+#| fig-cap: "Media municipal del puntaje global frente al IDF 2016. Tamaño: número de estudiantes; color: Dotaciones Iniciales (Tipología DNP, A a G)."
+#| fig-width: 8
+#| fig-height: 5
+
+p_disp <- ggplot(mun, aes(idf, punt_global)) +
+  geom_point(aes(size = n_estudiantes, color = dotaciones), alpha = .75) +
+  geom_text(data = slice_max(mun, n_estudiantes, n = 5), aes(label = str_to_title(municipio)),
+            size = 3, vjust = -1.6, check_overlap = TRUE) +
+  scale_size_area(max_size = 14, breaks = c(100, 1000, 10000),
+                  labels = scales::label_comma(big.mark = ".", decimal.mark = ",")) +
+  scale_color_viridis_d(end = .92, drop = FALSE) +
+  scale_y_continuous(expand = expansion(mult = c(.03, .08))) +
+  labs(x = "Indicador de Desempeño Fiscal 2016", y = "Media municipal del puntaje global",
+       size = "Estudiantes", color = "Dotaciones\niniciales") +
+  guides(color = guide_legend(override.aes = list(size = 4)))
+p_disp
+```
+
+**Interpretación.** Hay una tendencia ascendente leve con mucha dispersión. Las dotaciones favorables (A y B) tienden a ubicarse arriba y a la derecha, y las más bajas (E–G) abajo, por lo que la tipología se asocia con ambas variables y puede confundir la relación. Los municipios grandes son pocos y casi todos están en la parte alta.
+
+# 4.2 Recta de mínimos cuadrados y LOESS
+
+```{r}
+#| label: fig-suavizadores
+#| fig-cap: "Recta de mínimos cuadrados y suavizador LOESS (grado 2, span = 0,75)."
+#| fig-width: 8
+#| fig-height: 5
+
+p_disp +
+  geom_smooth(aes(linetype = "Mínimos cuadrados"), method = "lm", formula = y ~ x, se = FALSE, color = "black") +
+  geom_smooth(aes(linetype = "LOESS (span = 0,75)"), method = "loess", formula = y ~ x, span = .75,
+              se = FALSE, color = "firebrick") +
+  guides(linetype = guide_legend(override.aes = list(color = c("firebrick", "black")))) +
+  labs(linetype = NULL)
+```
+
+```{r}
+#| label: ajuste-lineal
+m_lin <- lm(punt_global ~ idf, data = mun)
+p_cuad <- anova(m_lin, update(m_lin, . ~ . + I(idf^2)))[["Pr(>F)"]][2]
+```
+
+**Interpretación.** `r paste0("La pendiente es ", fmt(coef(m_lin)[["idf"]]), " puntos por cada punto de IDF (R² = ", fmt(summary(m_lin)$r.squared), "; el término cuadrático tiene p = ", fmt(p_cuad, 3), ").")` La relación es positiva y monótona pero débil. El LOESS es casi plano entre IDF 60 y 72 y sube con claridad después, lo que sugiere un **efecto de umbral** en los IDF altos (el extremo izquierdo se apoya en muy pocos municipios y no debe interpretarse).
+
+# 4.3 Coeficientes de correlación
+
+```{r}
+#| label: tbl-correlaciones
+#| tbl-cap: "Correlación IDF – puntaje global (no ponderada) con IC bootstrap al 95 %."
+cors <- map_dfr(c("pearson", "spearman", "kendall"), \(m) {
+  ic <- ic_boot(mun$idf, mun$punt_global, m)
+  tibble(Coeficiente = str_to_title(m), Valor = cor(mun$idf, mun$punt_global, method = m),
+         `IC inferior` = ic[[1]], `IC superior` = ic[[2]],
+         `Valor p` = format.pval(cor.test(mun$idf, mun$punt_global, method = m, exact = FALSE)$p.value,
+                                 digits = 2, eps = 1e-6))
+})
+kable(cors, digits = 3)
+```
+
+**Interpretación.** Los tres coeficientes son positivos y significativos (Pearson `r fmt(cors$Valor[1])`, Spearman `r fmt(cors$Valor[2])`, Kendall `r fmt(cors$Valor[3])`): asociación moderada. Pearson y Spearman son similares, así que la relación no depende de pocos municipios extremos. Difieren porque Pearson mide asociación lineal y es sensible a valores extremos, mientras que Spearman y Kendall usan rangos y solo exigen monotonía; Kendall es menor por estar en otra escala (pares concordantes menos discordantes).
+
+# 4.4 Matriz de correlaciones
+
+```{r}
+#| label: fig-mapa-calor
+#| fig-cap: "Correlaciones entre variables fiscales (filas) y áreas de Saber 11 (columnas), nivel municipal. * = significativa al 5 % con corrección de Holm."
+#| fig-width: 9
+#| fig-height: 5
+
+mat_cor <- expand_grid(fiscal = names(etq_fiscal), area = names(etq_areas), metodo = c("pearson", "spearman")) |>
+  mutate(r = pmap_dbl(list(fiscal, area, metodo), \(f, a, m) cor(mun[[f]], mun[[a]], method = m, use = "complete.obs")),
+         p = pmap_dbl(list(fiscal, area, metodo), \(f, a, m) cor.test(mun[[f]], mun[[a]], method = m, exact = FALSE)$p.value)) |>
+  group_by(metodo) |> mutate(p_holm = p.adjust(p, "holm")) |> ungroup() |>
+  mutate(fiscal = factor(etq_fiscal[fiscal], levels = rev(etq_fiscal)),
+         area = factor(etq_areas[area], levels = etq_areas),
+         metodo = str_to_title(metodo),
+         et = paste0(fmt(r), ifelse(p_holm < .05, "*", "")))
+
+ggplot(mat_cor, aes(area, fiscal, fill = r)) +
+  geom_tile(color = "white") + geom_text(aes(label = et), size = 3) +
+  facet_wrap(~ metodo) +
+  scale_fill_gradient2(low = "#B2182B", mid = "white", high = "#2166AC", limits = c(-1, 1), name = "r") +
+  scale_x_discrete(guide = guide_axis(angle = 35)) +
+  labs(x = NULL, y = NULL)
+```
+
+**Interpretación.** El patrón es casi idéntico en todas las áreas (el IDF se correlaciona entre 0,41 y 0,47 con cada una, y con Inglés es algo más fuerte). El componente más asociado es la **dependencia de las transferencias** (ρ ≈ −0,58): a mayor dependencia, menor puntaje. Los signos siguen la definición de cada componente: autofinanciación (1) y dependencia (3) son desfavorables cuando son altas (correlación negativa), mientras que recursos propios (4) y capacidad de ahorro (6) son favorables (positiva). El respaldo de la deuda (2) no es significativo tras la corrección de Holm. Es probable que parte de estas asociaciones refleje el tamaño y las condiciones socioeconómicas del municipio.
+
+# 4.5 Correlación ponderada por número de estudiantes
+
+```{r}
+#| label: tbl-ponderada
+#| tbl-cap: "Correlación con el puntaje global municipal, sin ponderar y ponderada por número de estudiantes."
+pond <- tibble(v = names(etq_fiscal)) |>
+  transmute(`Variable fiscal` = etq_fiscal[v],
+            Pearson  = map_dbl(v, ~ cor_met(mun[[.x]], mun$punt_global)),
+            `Pearson pond.`  = map_dbl(v, ~ cor_met(mun[[.x]], mun$punt_global, "pearson", mun$n_estudiantes)),
+            Spearman = map_dbl(v, ~ cor_met(mun[[.x]], mun$punt_global, "spearman")),
+            `Spearman pond.` = map_dbl(v, ~ cor_met(mun[[.x]], mun$punt_global, "spearman", mun$n_estudiantes)))
+kable(pond, digits = 3)
+
+sm <- filter(mun, municipio != "MEDELLIN")
+r_sm <- cor_met(sm$idf, sm$punt_global, "pearson", sm$n_estudiantes)
+r_np <- pond$Pearson[1]; r_p <- pond[[3]][1]
+```
+
+**Interpretación.** `r paste0("Al ponderar, la correlación IDF – puntaje pasa de ", fmt(r_np), " a ", fmt(r_p), " (Pearson), y sin Medellín, que aporta ", fmt(100 * max(mun$n_estudiantes) / sum(mun$n_estudiantes), 0), " % de los estudiantes, sigue en ", fmt(r_sm), ".")` La ponderación cambia lo que se describe: sin ponderar cada municipio cuenta igual y dominan los pequeños, cuyas medias son ruidosas (varianza ∝ 1/n; `r sum(mun$n_estudiantes < 30)` municipios tienen menos de 30 evaluados), lo que diluye la correlación. Ponderando, pesan los municipios donde estudia la mayoría de los jóvenes (Valle de Aburrá, Rionegro), que combinan IDF y puntajes altos, y la relación se ve más fuerte.
