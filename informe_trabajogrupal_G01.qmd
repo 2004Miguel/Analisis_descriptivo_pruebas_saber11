@@ -49,6 +49,9 @@ En esta sección se analiza la calidad de los datos utilizados en el informe, ev
 
 ```{r}
 #| label: calidad-carga
+library(tidyverse)
+library(readxl)
+library(here)
 load(here("icfes_2016.rdata"))
 idf_mun <- idf[[2]]
 est_raw <- read_excel(here("datos", "datos_unidos.xlsx"))
@@ -63,7 +66,7 @@ tibble(base = c("ICFES 2016", "IDF municipios", "Unida"),
 #| label: calidad-duplicados
 tibble(base = c("ICFES", "IDF"),
        filas_duplicadas = c(sum(duplicated(icfes_2016)), sum(duplicated(idf_mun))),
-       municipios_repetidos = c(NA, sum(duplicated(idf_mun[[cod_idf]])))) |> knitr::kable()
+              municipios_repetidos = c(sum(duplicated(distinct(icfes_2016, COLE_COD_MCPIO_UBICACION, COLE_MCPIO_UBICACION)$COLE_COD_MCPIO_UBICACION)), sum(duplicated(idf_mun[[cod_idf]])))) |> knitr::kable()
 ```
 
 ```{r}
@@ -87,8 +90,8 @@ list(solo_icfes = setdiff(cod_icfes, cod_idf_v),
 table(longitud_icfes = nchar(cod_icfes))
 table(prefijo_icfes = str_sub(cod_icfes, 1, 2))
 
-est_raw |> filter(is.na(`Indicador de desempeño Fiscal 7/`)) |>
-  distinct(COLE_COD_MCPIO_UBICACION, COLE_MCPIO_UBICACION)
+est_raw |> filter(is.na(indicador_desempeno_fiscal)) |>
+  distinct(colegio_codigo_municipio_ubicacion, colegio_municipio_ubicacion)
 ```
 
 ```{r}
@@ -107,6 +110,117 @@ table(icfes_2016$PERIODO)
 *Códigos.* Los códigos DANE tienen 5 dígitos y todos inician en 05 (Antioquia). Los 125 municipios del ICFES coinciden con los 125 del IDF, y ningún estudiante quedó sin valor de IDF tras la unión.
 
 *Metodología.* Los datos corresponden a un solo año, así que no es posible evaluar cambios del IDF en el tiempo. El ICFES de 2016 contiene dos periodos: 300 estudiantes (0,4 %) en 20161 y 73.032 (99,6 %) en 20162.
+### Descriptivos univariados
+
+```{r}
+#| label: univ-datos
+library(tidyverse)
+library(readxl)
+library(here)
+
+est_raw <- read_excel(here("datos", "datos_unidos.xlsx"))
+
+asim <- \(x) {x <- x[!is.na(x)]; m <- mean(x); mean((x - m)^3) / mean((x - m)^2)^1.5}
+curt <- \(x) {x <- x[!is.na(x)]; m <- mean(x); mean((x - m)^4) / mean((x - m)^2)^2 - 3}  # exceso
+
+mun <- est_raw |>
+  mutate(punt_global = as.numeric(puntaje_global)) |>
+  group_by(cod_mun = colegio_codigo_municipio_ubicacion, municipio = colegio_municipio_ubicacion) |>
+  summarise(n_est = sum(!is.na(punt_global)),
+            media_punt = mean(punt_global, na.rm = TRUE),
+            idf = as.numeric(first(indicador_desempeno_fiscal)),
+            rango = first(rango_clasificacion),
+            tipologia = first(tipologia),
+            entorno = first(entorno_desarrollo),
+            .groups = "drop")
+
+resumen <- \(x, nombre) tibble(
+  variable = nombre, n = sum(!is.na(x)), media = mean(x, na.rm = TRUE),
+  mediana = median(x, na.rm = TRUE), de = sd(x, na.rm = TRUE), ric = IQR(x, na.rm = TRUE),
+  minimo = min(x, na.rm = TRUE), maximo = max(x, na.rm = TRUE),
+  asimetria = asim(x), curtosis_exceso = curt(x))
+
+nrow(mun)   # debe dar 125 municipios
+```
+
+#### 1. Estadísticos descriptivos
+
+```{r}
+#| label: univ-estadisticos
+bind_rows(resumen(mun$idf, "IDF"),
+          resumen(mun$media_punt, "Media municipal de punt_global")) |>
+  knitr::kable(digits = 2)
+```
+
+#### 2. Forma de las distribuciones
+
+```{r}
+#| label: univ-graficos
+#| fig-height: 3.5
+grafica <- \(d, var, etiqueta) {
+  x <- d[[var]]; x <- x[!is.na(x)]
+  k <- nclass.FD(x); h <- bw.SJ(x)
+  cat(etiqueta, "- clases (Freedman-Diaconis):", k, "| Sturges:", nclass.Sturges(x),
+      "| ancho de banda (Sheather-Jones):", round(h, 2), "\n")
+  print(ggplot(d, aes(.data[[var]])) +
+    geom_histogram(aes(y = after_stat(density)), bins = k, fill = "grey80", color = "white") +
+    geom_density(bw = h, linewidth = 1) +
+    labs(x = etiqueta, y = "Densidad",
+         title = paste0("Histograma (", k, " clases) y densidad kernel (ancho de banda = ", round(h, 2), ")")))
+  print(ggplot(d, aes(x = .data[[var]])) + geom_boxplot() +
+    labs(x = etiqueta, title = "Diagrama de caja") +
+    theme(axis.text.y = element_blank(), axis.ticks.y = element_blank()))
+}
+
+atipicos <- \(d, var) {
+  q <- quantile(d[[var]], c(.25, .75), na.rm = TRUE); r <- q[2] - q[1]
+  d |> filter(.data[[var]] < q[1] - 1.5 * r | .data[[var]] > q[2] + 1.5 * r) |>
+    select(municipio, n_est, all_of(var))
+}
+
+grafica(mun, "idf", "IDF")
+atipicos(mun, "idf") |> knitr::kable(digits = 2, caption = "IDF: atípicos (regla 1,5·RIC)")
+
+grafica(mun, "media_punt", "Media municipal de punt_global")
+atipicos(mun, "media_punt") |> knitr::kable(digits = 1, caption = "Puntaje: atípicos (regla 1,5·RIC)")
+```
+
+#### 3. Número de estudiantes por municipio
+
+```{r}
+#| label: univ-n-estudiantes
+#| fig-height: 3.5
+resumen(mun$n_est, "Estudiantes por municipio") |> knitr::kable(digits = 1)
+sum(mun$n_est < 30)   # municipios con menos de 30 estudiantes
+
+ggplot(mun, aes(n_est)) + geom_histogram(bins = nclass.FD(mun$n_est), fill = "grey80", color = "white") +
+  scale_x_log10() + labs(x = "Estudiantes por municipio (escala log)", y = "Municipios")
+
+ggplot(mun, aes(n_est, media_punt)) + geom_point(alpha = .6) + scale_x_log10() +
+  labs(x = "Estudiantes por municipio (escala log)", y = "Media municipal de punt_global")
+```
+
+#### 4. Frecuencias del rango del IDF y de las dotaciones iniciales
+
+```{r}
+#| label: univ-frecuencias
+frec <- \(d, col) d |> count(.data[[col]], name = "n") |>
+  mutate(porcentaje = round(100 * n / sum(n), 1))
+
+frec(mun, "rango") |> knitr::kable(caption = "Rango de clasificación del IDF")
+frec(mun, "tipologia") |> knitr::kable(caption = "Tipología (dotaciones iniciales)")
+frec(mun, "entorno") |> knitr::kable(caption = "Entorno de desarrollo")
+```
+
+**Comentarios.**
+
+*Estadísticos.* Para los 125 municipios, el IDF tiene media 67,75 y mediana 66,87 (desviación estándar 8,18; RIC 11,47), con valores entre 42,32 y 91,25. La media municipal del puntaje global es 245,24 y la mediana 243,80 (desviación estándar 17,66; RIC 27,60), con valores entre 209,96 y 289,60. La asimetría del IDF es prácticamente nula (-0,03) y su curtosis en exceso es baja (0,47). El puntaje tiene asimetría positiva leve (0,28) y curtosis en exceso negativa (-0,60), es decir, colas más livianas y una forma más aplanada que la de una normal.
+
+*Número de clases y ancho de banda.* Se usó la regla de Freedman-Diaconis, basada en el RIC y por tanto robusta a valores extremos: 11 clases para el IDF y 8 para el puntaje (la regla de Sturges da 8 en ambos casos). La densidad kernel gaussiana se estimó con el ancho de banda de Sheather-Jones: 2,58 para el IDF y 7,07 para el puntaje.
+
+*Forma, multimodalidad y atípicos.* El IDF es unimodal y aproximadamente simétrico, con moda cerca de 66 y un leve hombro hacia 75 que no llega a formar un segundo pico claro. Según la regla de 1,5·RIC hay dos atípicos: Fredonia (IDF 42,32; 237 estudiantes) por debajo y Rionegro (IDF 91,25; 1.919 estudiantes) por encima. El puntaje medio municipal es unimodal, con moda cerca de 238 y una cola ligeramente más larga a la derecha. No hay evidencia clara de multimodalidad y ningún municipio queda fuera de los límites de 1,5·RIC, por lo que no hay atípicos.
+
+*Estudiantes por municipio.* La distribución es extremadamente asimétrica (asimetría 10,1; curtosis en exceso 105,8): la mediana es 181 estudiantes, la media 586,7,
 
 <!-- SECCIÓN: Comparación por grupos -->
 ## 3. COMPARACIÓN POR GRUPOS 
